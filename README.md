@@ -36,6 +36,8 @@
 | [lessons/learn_unittest.py](lessons/learn_unittest.py) | TDD, BDD, виды тестов, `unittest.TestCase`, проверки и методы подготовки/очистки |
 | [lessons/learn_pytest.py](lessons/learn_pytest.py) | Пока пустая учебная заготовка; примеры `pytest` находятся в `lessons/tests/test_add.py` |
 | [lessons/tests/test_add.py](lessons/tests/test_add.py) | `pytest`, `assert`, фикстуры, `yield`, области действия `function`, `module`, `session` |
+| [lessons/tests/conftest.py](lessons/tests/conftest.py) | Общие фикстуры, `autouse=True`, `scope`, измерение времени и завершение через `yield` |
+| [lessons/tests/test_parametriz.py](lessons/tests/test_parametriz.py) | Параметризация, `pytest.param`, проверка исключений, фабричная фикстура |
 | [tools/quality_checks.py](tools/quality_checks.py) | Команды инструментов и примеры для проверки качества кода |
 
 Файл домашней работы размещай в `homework/` и называй по его назначению, например `homework/product.py` или `homework/order_import.py`. **Не начинай имя своего файла с `learn`**: иначе решение будет смешано с материалом занятия. Имя ветки и имя файла — разные вещи.
@@ -47,6 +49,8 @@
 | [homework/payment_system.py](homework/payment_system.py) | Полиморфная система оплаты |
 | [homework/order_import.py](homework/order_import.py) | Импорт заказов через `Protocol` и адаптер |
 | [homework/file_practice.py](homework/file_practice.py) | Чтение, запись и режимы открытия текстовых файлов |
+| [homework/stock_report.py](homework/stock_report.py) | Формирование CSV-заявки и JSON-сводки складских остатков |
+| [homework/test_delivery.py](homework/test_delivery.py) | Первые два теста на `pytest`, проверка границы бесплатной доставки |
 
 ## Запуск примеров
 
@@ -1007,7 +1011,7 @@ uv run python -m unittest lessons.learn_unittest
 
 ### `pytest`: простые проверки и запуск
 
-В проекте установлен `pytest` (см. `pyproject.toml`), а реальные примеры находятся в [`lessons/tests/test_add.py`](lessons/tests/test_add.py). Файл `lessons/learn_pytest.py` пока пуст.
+В проекте установлен `pytest` (см. `pyproject.toml`), а учебные примеры находятся в [`lessons/tests/test_add.py`](lessons/tests/test_add.py), [`lessons/tests/test_parametriz.py`](lessons/tests/test_parametriz.py) и [`lessons/tests/conftest.py`](lessons/tests/conftest.py). Файл `lessons/learn_pytest.py` пока пуст.
 
 В `pytest` необязательно создавать класс `TestCase`: достаточно функции `test_*` и обычного `assert`.
 
@@ -1069,6 +1073,124 @@ flowchart LR
 В примере занятия `module_data_setup` зависит от `session_db_connection`: это **зависимость фикстур**, а не ручной вызов одной функции из другой. Помни, что при более широком `scope` изменяемый объект может сохранять изменения между тестами. Для простых значений не создавай фикстуры без причины.
 
 **Практический принцип:** начинай с двух-трёх понятных тестов на обычных `assert`. Добавляй фикстуры, когда действительно повторяется подготовка данных или необходима очистка.
+
+### Параметризация: `@pytest.mark.parametrize`
+
+Когда одна функция должна пройти проверку на **разных входных данных**, не нужно писать несколько почти одинаковых тестов. Декоратор `@pytest.mark.parametrize` запускает одну тестовую функцию для **каждого набора аргументов** и показывает результат каждого случая отдельно.
+
+```python
+import pytest
+
+
+def is_even(number: int) -> bool:
+    return number % 2 == 0
+
+
+@pytest.mark.parametrize(
+    "number, expected",
+    [
+        (4, True),
+        (7, False),
+        pytest.param(0, True, id="zero"),
+    ],
+)
+def test_is_even(number: int, expected: bool) -> None:
+    assert is_even(number) is expected
+```
+
+Здесь `number` и `expected` — **параметры теста**, а кортежи задают их значения. `pytest` создаст три самостоятельных тестовых случая; `pytest.param(..., id="zero")` делает один из случаев узнаваемым в отчёте `-v`. Не путай параметризацию с несколькими `assert` в одной тестовой функции: при первой неудачной проверке внутри функции оставшиеся строки уже не выполняются.
+
+### Общие фикстуры в `conftest.py` и `autouse=True`
+
+Файл [`lessons/tests/conftest.py`](lessons/tests/conftest.py) содержит общие фикстуры учебных тестов. `pytest` автоматически находит доступные фикстуры из `conftest.py`: импортировать этот модуль вручную в каждый тест не требуется.
+
+**Область доступности важна:** фикстуры из `lessons/tests/conftest.py` доступны тестам в этом каталоге и его вложенных каталогах, но **не** распространяются автоматически на `homework/`. Если создаёшь отдельный тест в `homework/`, объявляй нужные учебные фикстуры рядом с тестами (или в соответствующем `conftest.py`, если общий файл позже действительно потребуется).
+
+- `autouse=True` — запрашивать фикстуру аргументом теста необязательно: `pytest` активирует её автоматически для тестов в области доступности.
+- `scope="function"` — отдельное выполнение фикстуры для каждого тестового случая, **в том числе** для каждого варианта параметризации.
+- `scope="module"` — один экземпляр фикстуры на модуль, `scope="session"` — на тестовую сессию, если она требуется тестам.
+- `scope` и `autouse` отвечают **на разные вопросы**: как долго живёт результат и нужно ли явно запрашивать фикстуру.
+- Если в фикстуре используется `yield` без значения, она выполняет подготовку и очистку, но не предоставляет тесту полезного объекта: полученное значение будет `None`. Это важно для учебной `print_end_start_session`.
+
+В `conftest.py` есть автоматическая фикстура на сессию, сообщающая о начале и завершении тестов, а также автоматическая фикстура на отдельный тест, измеряющая длительность его выполнения. Чтобы увидеть `print()`, используй `-s`.
+
+### Фабричная фикстура: много независимых объектов
+
+Обычная фикстура возвращает подготовленное значение. **Фабричная** возвращает функцию, которая создаёт данные с переданными в тесте параметрами. Такой приём есть в учебном [`test_parametriz.py`](lessons/tests/test_parametriz.py): `user_profile_factory` создаёт профили с разными именами и ролями.
+
+```python
+import pytest
+from collections.abc import Callable
+
+
+@pytest.fixture
+def make_student() -> Callable[[str], dict[str, str]]:
+    def create(name: str) -> dict[str, str]:
+        return {"name": name, "status": "active"}
+
+    return create
+
+
+def test_student_name(make_student: Callable[[str], dict[str, str]]) -> None:
+    student = make_student("Анна")
+    assert student["name"] == "Анна"
+```
+
+Фабричная фикстура полезна, когда тесту требуется **несколько новых объектов** с разными полями. Для одного статического значения обычная фикстура проще. Если фикстура возвращает изменяемый объект с `module`- или `session`-scope, изменения в одном тесте могут попасть в следующий: выбирай время жизни осознанно.
+
+### Совмещение фикстуры и параметризации
+
+Фикстура и параметры могут использоваться в одном тесте: значения `@pytest.mark.parametrize` подаются для каждого случая, а `pytest` сам разрешает аргументы-фикстуры по имени.
+
+```python
+import pytest
+
+
+@pytest.fixture
+def bonus() -> int:
+    return 10
+
+
+@pytest.mark.parametrize(
+    "score, expected",
+    [(5, 15), (20, 30)],
+)
+def test_total_score(bonus: int, score: int, expected: int) -> None:
+    assert bonus + score == expected
+```
+
+Для этого теста параметризация создаст **два тестовых случая**. Фикстура `bonus` с областью `function` вызывается для каждого отдельно.
+
+### Ожидаемые исключения: `pytest.raises`
+
+Проверка исключения — это тоже тест поведения. `pytest.raises(ExpectedError)` проходит, только если внутри блока возникло ожидаемое исключение (или его подкласс); при отсутствии исключения тест падает.
+
+```python
+import pytest
+
+
+def divide(a: float, b: float) -> float:
+    return a / b
+
+
+def test_division_by_zero() -> None:
+    with pytest.raises(ZeroDivisionError):
+        divide(10, 0)
+```
+
+Внутри `with pytest.raises(...)` не требуется писать `assert divide(...)`: проверяется **сам факт исключения**, а не истинность возвращаемого результата. В примере занятия показана и параметризация разных ожидаемых классов ошибок.
+
+Для адресного запуска из корня репозитория:
+
+```bash
+uv run python -m pytest -v -s lessons/tests/test_parametriz.py
+uv run python -m pytest -v homework/test_delivery.py
+```
+
+Второй пример относится к ранее выполненной маленькой практике. Для новых заданий лучше запускать **только свой тестовый файл** и понимать число проверок, появившихся после развёртывания параметров.
+
+Документация: [параметризация](https://docs.pytest.org/en/stable/how-to/parametrize.html), [фикстуры](https://docs.pytest.org/en/stable/how-to/fixtures.html), [`pytest.raises`](https://docs.pytest.org/en/stable/how-to/assert.html#assertions-about-expected-exceptions).
+
 
 Официальная документация: [`unittest`](https://docs.python.org/3.14/library/unittest.html), [`pytest`](https://docs.pytest.org/en/stable/), [фикстуры `pytest`](https://docs.pytest.org/en/stable/explanation/fixtures.html).
 
