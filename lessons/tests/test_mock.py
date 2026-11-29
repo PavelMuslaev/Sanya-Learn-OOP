@@ -39,7 +39,7 @@
 
 
 # МОКИ И ЗАГЛУШКИ 
-from unittest.mock import Mock, MagicMock
+from unittest.mock import Mock, MagicMock, patch
 
 
 class PaymentService:
@@ -75,8 +75,63 @@ def test_process_payment_success():
     result = process_payment(mock_payment_service, 500)
     
     # Проверяем результат выполнения функции 
-    assert result == "SUCCESS" 
+    assert result == "SUCCESS"  
 
+    # Проверяем, реально ли отработал мок 
+    mock_payment_service.debit.assert_called_once_with(500)
+
+def test_process_payment_failure():
+    mock_payment_service = Mock()
+    mock_payment_service.debit.return_value = False
+    result = process_payment(mock_payment_service, 500)
+    assert result == "FAILED"
+
+    # Проверяем, реально ли отработал мок 
+    mock_payment_service.debit.assert_called_once_with(500) 
+    mock_payment_service.log_transaction.assert_not_called() 
+
+
+
+
+
+"""
+Мок очень удобный функционал, если реализация, которую 
+нам нужно подменить передаётся через параметр, но это далеко не 
+всегда так. Что если «объект подмены» находится внутри 
+тестируемой функции и доступа извне мы к нему не имеем. 
+Для этого есть универсальный актёр-заплатка patch, который 
+представлен в Python в двух видах: контекстный менеджер или 
+декоратор. 
+"""
+import requests
+
+def get_external_data(item_id): 
+    response = requests.get(f'https://api.dodopizza.org/items/{item_id}') 
+    if response.status_code == 200: 
+        return response.json() 
+    return None 
+
+@patch("requests.get")
+def test_get_external_data(mock_get):
+    # mock = Mock()
+    # mock.status_code = 200 # Создание атрибута
+    # mock.json.return_value = {"id": 1, "name": "Test Dodopizza"}
+
+    # mock_get.return_value = mock
+
+    # Тоже самое, но в одну строку!
+    mock_get.return_value = Mock(status_code=200, json=lambda: {"id": 1, "name": "Test Dodopizza"})
+
+    data = get_external_data(1)
+    assert data == {"id": 1, "name": "Test Dodopizza"} 
     
 
+def test_get_external_data_with_context_manager(): 
+    with patch('requests.get') as mock_request_get: 
+        mock_request_get.return_value = Mock(status_code=404) 
+ 
+        data = get_external_data(1) 
+        assert data is None 
+        
+    mock_request_get.assert_called_once_with("https://api.dodopizza.org/items/1")
 
