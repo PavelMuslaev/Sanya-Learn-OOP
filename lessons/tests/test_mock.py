@@ -135,3 +135,50 @@ def test_get_external_data_with_context_manager():
         
     mock_request_get.assert_called_once_with("https://api.dodopizza.org/items/1")
 
+
+
+
+
+
+class GenerateReport: 
+    def _get_user_stats(self, user_id): 
+        # Имитация сложного/медленного вызова 
+        raise NotImplementedError("Не вызывайте реальный метод в тесте.") 
+
+    def generate_report(self, user_id): 
+        stats = self._get_user_stats(user_id) 
+        return f"User {user_id}: Logins - {stats['logins']}, Spent - {stats['spent']}"
+
+
+@patch.object(GenerateReport, '_get_user_stats')
+def test_generate_report(mock_get_user_stats): 
+    mock_get_user_stats.return_value = {"logins": 1, "spent": 1} 
+
+    gr = GenerateReport() 
+
+    report = gr.generate_report(user_id=123) 
+    assert report == "User 123: Logins - 1, Spent - 1" 
+    mock_get_user_stats.assert_called_once_with(123) 
+
+
+
+
+class MarketingService: 
+    def _send_email(self, email, text): 
+        # В реальности - подключение к SMTP, отправка письма 
+        raise NotImplementedError("Не отправляйте письма в реальных тестах") 
+    
+    def notify_promotion(self, email): 
+        self._send_email(email, "Скидка 20%") 
+        return f"Уведомление отправлено на {email}"
+
+@patch.object(MarketingService, '_send_email')
+def test_marketing_service(mock_send_email): 
+    mock_send_email.return_value = True
+    
+    ms =  MarketingService()
+    email = ms.notify_promotion(email="123@com.ru") 
+    assert email == "Уведомление отправлено на 123@com.ru"
+    mock_send_email.assert_called_once_with("123@com.ru", "Скидка 20%") 
+
+
