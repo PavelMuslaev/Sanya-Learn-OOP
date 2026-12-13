@@ -38,6 +38,8 @@
 | [lessons/tests/test_add.py](lessons/tests/test_add.py) | `pytest`, `assert`, фикстуры, `yield`, области действия `function`, `module`, `session` |
 | [lessons/tests/conftest.py](lessons/tests/conftest.py) | Общие фикстуры, `autouse=True`, `scope`, измерение времени и завершение через `yield` |
 | [lessons/tests/test_parametriz.py](lessons/tests/test_parametriz.py) | Параметризация, `pytest.param`, проверка исключений, фабричная фикстура |
+| [lessons/tests/test_mock.py](lessons/tests/test_mock.py) | Заглушки, моки, внедрение зависимостей, `return_value`, проверки вызовов, `patch` и `patch.object` |
+| [lessons/tests/test_more_info_mock.py](lessons/tests/test_more_info_mock.py) | Три варианта `side_effect`, принципы изоляции зависимостей и поддерживаемых тестов |
 | [tools/quality_checks.py](tools/quality_checks.py) | Команды инструментов и примеры для проверки качества кода |
 
 Файл домашней работы размещай в `homework/` и называй по его назначению, например `homework/product.py` или `homework/order_import.py`. **Не начинай имя своего файла с `learn`**: иначе решение будет смешано с материалом занятия. Имя ветки и имя файла — разные вещи.
@@ -51,6 +53,8 @@
 | [homework/file_practice.py](homework/file_practice.py) | Чтение, запись и режимы открытия текстовых файлов |
 | [homework/stock_report.py](homework/stock_report.py) | Формирование CSV-заявки и JSON-сводки складских остатков |
 | [homework/test_delivery.py](homework/test_delivery.py) | Первые два теста на `pytest`, проверка границы бесплатной доставки |
+
+Стартовый модуль итоговой работы: [homework/pytest_final/checkout.py](homework/pytest_final/checkout.py). Это готовая реализация сервиса оформления заказов, а не решение ученика. Тесты к ней пишутся отдельно в `homework/pytest_final/tests/`.
 
 ## Запуск примеров
 
@@ -1013,7 +1017,7 @@ uv run python -m unittest lessons.learn_unittest
 
 В проекте установлен `pytest` (см. `pyproject.toml`), а учебные примеры находятся в [`lessons/tests/test_add.py`](lessons/tests/test_add.py), [`lessons/tests/test_parametriz.py`](lessons/tests/test_parametriz.py) и [`lessons/tests/conftest.py`](lessons/tests/conftest.py). Файл `lessons/learn_pytest.py` пока пуст.
 
-В `pytest` необязательно создавать класс `TestCase`: достаточно функции `test_*` и обычного `assert`.
+В `pytest` необязательно создавать класс `TestCase`: достаточно функции `test_*` и обычного `assert`. По умолчанию pytest обнаруживает файлы `test_*.py` и `*_test.py`, функции `test_*`, а также методы `test_*` в классах `Test*` без собственного `__init__`. Успешный `assert` — одна успешная проверка, но весь тест считается пройденным только после успешного выполнения его проверок и соответствующих этапов подготовки и очистки.
 
 ```python
 def is_even(number: int) -> bool:
@@ -1055,7 +1059,7 @@ def test_scores_count(scores: list[int]) -> None:
     assert len(scores) == 3
 ```
 
-`return` подходит, когда нужно только выдать подготовленное значение. `yield` нужен, если после теста требуется освободить ресурс: код **до** `yield` подготавливает его, значение после `yield` доступно тесту, а код **после** `yield` выполняет очистку (если фикстура достигла `yield`).
+`return` подходит, когда нужно только выдать подготовленное значение. `yield` нужен, если после теста требуется освободить ресурс: код **до** `yield` подготавливает его, значение, переданное через `yield`, доступно тесту, а код **после** `yield` выполняет очистку при завершении области действия фикстуры (если фикстура достигла `yield`).
 
 ```mermaid
 flowchart LR
@@ -1193,6 +1197,248 @@ uv run python -m pytest -v homework/test_delivery.py
 
 
 Официальная документация: [`unittest`](https://docs.python.org/3.14/library/unittest.html), [`pytest`](https://docs.pytest.org/en/stable/), [фикстуры `pytest`](https://docs.pytest.org/en/stable/explanation/fixtures.html).
+
+### Изоляция зависимостей и тестовые двойники
+
+Модульный тест должен проверять поведение выбранной единицы кода в предсказуемых условиях. Реальные HTTP-запросы, рабочие базы данных, платёжные операции и отправка писем могут сделать тест медленным, нестабильным или опасным. Если целью является проверка взаимодействия настоящих компонентов, такие зависимости проверяют отдельными интеграционными тестами.
+
+**Тестовый двойник (test double)** — заменитель зависимости, с которым тестируемый код взаимодействует вместо настоящего объекта.
+
+| Понятие | Назначение |
+|---|---|
+| Stub (заглушка) | Предоставляет заранее заданные данные или ответы |
+| Mock (мок) | Позволяет настроить ответы и проверить взаимодействия: какие вызовы были сделаны, с какими аргументами и сколько раз |
+
+Это различие описывает **роль объекта в тесте**, а не строгую классификацию библиотечных классов. Объект `Mock` может использоваться только как заглушка, если тест не проверяет его вызовы.
+
+```mermaid
+flowchart LR
+    T["Тест"] --> S["Реальная бизнес-логика"]
+    S --> D["Тестовый двойник зависимости"]
+    D -->|"Предсказуемые данные"| S
+    T -.->|"Проверка взаимодействий"| D
+```
+
+`Mock`, `MagicMock` и `patch` принадлежат стандартной библиотеке `unittest.mock`, а не самому pytest. Их можно использовать в обычных pytest-тестах без дополнительного плагина. В учебном файле `test_mock.py` импортируется также `MagicMock`, который поддерживает специальные методы Python, но отдельные упражнения на него пока не требуются.
+
+### Внедрение зависимостей и Mock
+
+**Dependency Injection (внедрение зависимостей)** — передача необходимой зависимости извне: через аргумент функции или конструктор. Реальный сервис при этом не обязан самостоятельно создавать объект, с которым будет работать.
+
+```python
+from unittest.mock import Mock
+
+
+def notify(sender, address: str) -> str:
+    if sender.send(address):
+        return "SENT"
+    return "FAILED"
+
+
+def test_notification() -> None:
+    sender = Mock()
+    sender.send.return_value = True
+
+    assert notify(sender, "test@example.invalid") == "SENT"
+    sender.send.assert_called_once_with("test@example.invalid")
+```
+
+Тестируется настоящая функция `notify`, но фактической отправки сообщения нет. Настройка `return_value` определяет результат вызова мока. Атрибуты и методы обычного `Mock` могут создаваться динамически, поэтому важно не допускать опечаток в именах методов.
+
+| Средство | Что означает |
+|---|---|
+| `mock.method.return_value = value` | Метод возвращает заданное значение |
+| `mock.method.assert_called_once_with(arg)` | Метод был вызван ровно один раз с указанными аргументами |
+| `mock.method.assert_not_called()` | Метод ни разу не был вызван |
+
+Проверка возвращаемого значения не заменяет проверку взаимодействия: например, результат `"FAILED"` ещё не доказывает, что деньги не были списаны или письмо не отправлено. Проверяй те вызовы, которые относятся к контракту поведения.
+
+### Патчинг: patch и patch.object
+
+`patch` временно заменяет объект по указанному пути. Он полезен, если зависимость используется внутри тестируемого модуля и её нельзя непосредственно передать аргументом. После выхода из контекста или завершения декорированного вызова исходная привязка восстанавливается, в том числе при исключении. При этом состояние, которое успел изменить какой-либо другой объект, автоматически не откатывается.
+
+Рассмотрим файл `example_service.py` (это самостоятельный иллюстративный пример):
+
+```python
+import requests
+
+
+def fetch_name() -> str:
+    response = requests.get(
+        "https://example.invalid/user",
+        timeout=3,
+    )
+    return response.json()["name"]
+```
+
+Вариант с декоратором в `test_example_service.py`:
+
+```python
+from unittest.mock import Mock, patch
+
+from example_service import fetch_name
+
+
+@patch("example_service.requests.get")
+def test_fetch_name(mock_get: Mock) -> None:
+    mock_get.return_value.json.return_value = {"name": "Анна"}
+
+    assert fetch_name() == "Анна"
+    mock_get.assert_called_once_with(
+        "https://example.invalid/user",
+        timeout=3,
+    )
+```
+
+Вариант с контекстным менеджером (в том же тестовом модуле):
+
+```python
+def test_fetch_name_context() -> None:
+    with patch("example_service.requests.get") as mock_get:
+        mock_get.return_value.json.return_value = {"name": "Иван"}
+        assert fetch_name() == "Иван"
+
+    mock_get.assert_called_once_with(
+        "https://example.invalid/user",
+        timeout=3,
+    )
+```
+
+Оба варианта изолируют HTTP-вызов. Декоратор действует во время выполнения тестовой функции и передаёт созданный мок аргументом, а контекстный менеджер ограничивает время подмены блоком `with`.
+
+`patch.object` позволяет заменить конкретный атрибут уже доступного объекта или класса, не указывая строковый путь:
+
+```python
+from unittest.mock import patch
+
+
+class PriceClient:
+    def get_price(self, sku: str) -> int:
+        raise NotImplementedError
+
+
+with patch.object(PriceClient, "get_price") as mock_price:
+    mock_price.return_value = 150
+    assert PriceClient().get_price("A101") == 150
+    mock_price.assert_called_once_with("A101")
+```
+
+Здесь оригинальный метод недоступен только внутри области подмены. Без дополнительных настроек обычный мок метода класса в этом примере не требует передавать `self` в проверку вызова.
+
+### Где нужно выполнять подмену
+
+Ключевой принцип: **подменяй объект там, где тестируемый код ищет его во время выполнения**, а не обязательно там, где он был определён.
+
+| Импорт в `example_service.py` | Вызов внутри модуля | Цель патчинга |
+|---|---|---|
+| `import requests` | `requests.get(...)` | `example_service.requests.get` |
+| `from requests import get` | `get(...)` | `example_service.get` |
+
+В первом случае модуль обращается к атрибуту общего объекта-модуля `requests`. Во втором случае он хранит собственную привязку имени `get`, поэтому подмена `requests.get` после такого импорта не заменит уже связанное локальное имя.
+
+```mermaid
+flowchart TD
+    A["Тестируемый модуль"] --> B["import requests"]
+    A --> C["from requests import get"]
+    B --> D["Поиск requests.get"]
+    C --> E["Поиск имени get в модуле"]
+    D --> F["patch: example_service.requests.get"]
+    E --> G["patch: example_service.get"]
+```
+
+### side_effect: управляемое поведение мока
+
+`return_value` удобен для одного постоянного ответа. `side_effect` позволяет имитировать более сложное поведение зависимости.
+
+| Значение `side_effect` | Поведение |
+|---|---|
+| Исключение или класс исключения | Вызов приводит к возникновению исключения |
+| Последовательность значений | Каждый вызов получает очередное значение; при исчерпании возникает `StopIteration` |
+| Функция | Вызывается с аргументами мока, её результат возвращается вызывающему коду |
+
+```python
+from unittest.mock import Mock
+
+import pytest
+
+
+def test_sequential_values() -> None:
+    reader = Mock()
+    reader.read.side_effect = [10, 20, 30]
+
+    assert reader.read() == 10
+    assert reader.read() == 20
+    assert reader.read() == 30
+
+    with pytest.raises(StopIteration):
+        reader.read()
+
+
+def test_dependency_error() -> None:
+    reader = Mock()
+    reader.read.side_effect = ValueError("Invalid data")
+
+    with pytest.raises(ValueError):
+        reader.read()
+
+
+def test_dynamic_response() -> None:
+    reader = Mock()
+    reader.read.side_effect = lambda value: value * 2
+
+    assert reader.read(5) == 10
+    assert reader.read(10) == 20
+```
+
+Эти короткие примеры объясняют механизм самого мока. В реальной работе следует проверять реакцию **тестируемой функции** на такие ответы, а не ограничиваться проверкой настройки мока.
+
+Если заданы и `side_effect`, и `return_value`, обычно приоритет имеет `side_effect`; специальное значение `DEFAULT` позволяет передать управление обычному `return_value`. Использовать `DEFAULT` в текущей итоговой работе не требуется.
+
+### Фикстуры, параметризация и патчинг вместе
+
+Изменяемые моки лучше создавать заново для каждого независимого тестового случая. При широком `scope` объект может сохранять историю вызовов и настройки, из-за чего результаты следующих тестов будут зависеть от предыдущих.
+
+```python
+from unittest.mock import Mock
+
+import pytest
+
+
+@pytest.fixture
+def sender() -> Mock:
+    return Mock()
+
+
+@pytest.mark.parametrize("address", ["a@example.invalid", "b@example.invalid"])
+def test_sender_fixture(sender: Mock, address: str) -> None:
+    sender.send(address)
+    sender.send.assert_called_once_with(address)
+```
+
+Здесь каждый параметризованный случай получает новый мок благодаря области действия `function`. Пример иллюстрирует изоляцию фикстуры, а не тест реальной бизнес-логики.
+
+Фикстура с `yield` может управлять временем подмены: открыть `with patch(...)`, передать созданный мок через `yield`, а затем выйти из контекстного менеджера. Так оригинальная зависимость будет восстановлена после завершения теста, даже если его проверка завершилась ошибкой. Для изменяемых моков используй `scope="function"`. Автоматическую фикстуру уровня `session` можно применять для общей диагностики запуска, не смешивая её с состоянием отдельных тестов.
+
+### Принципы качественных тестов с моками
+
+1. **Изолируй границы системы.** Подменяй HTTP, внешние сервисы и другие зависимости, а не саму проверяемую бизнес-логику.
+2. **Проверяй поведение, а не устройство реализации.** Не привязывай тест без причины к приватным методам или внутреннему порядку действий.
+3. **Предпочитай внедрение зависимостей**, когда это естественно для архитектуры. Патчинг необходим не всегда.
+4. **Используй минимальное число подмен.** Множество вложенных патчей усложняет тест и может сигнализировать о неудачной архитектуре.
+5. **Один двойник — одна роль.** Не смешивай независимые внешние сервисы в одном мок-объекте.
+6. **Настраивай только необходимое.** Не воспроизводи алгоритм приложения внутри `side_effect` и не подменяй функцию, результат которой проверяешь.
+
+Моки не подтверждают работоспособность внешнего сервиса. Для проверки реальной интеграции необходимы отдельные тесты. Если простой настоящий объект позволяет проверить поведение без побочных эффектов, он часто предпочтительнее мока.
+
+Учебные материалы: [test_mock.py](lessons/tests/test_mock.py), [test_more_info_mock.py](lessons/tests/test_more_info_mock.py). В `pyproject.toml` уже указана зависимость `requests` для примеров HTTP. Запускать примеры следует адресно, из корня проекта:
+
+```bash
+uv run python -m pytest -v -s lessons/tests/test_mock.py
+```
+
+В `test_more_info_mock.py` примеры `side_effect` расположены на верхнем уровне модуля и выполняются при импорте; это демонстрационный код, а не набор отдельных тестовых функций. Для его просмотра запускай конкретный файл: `uv run python lessons/tests/test_more_info_mock.py`.
+
+Официальная документация: [unittest.mock](https://docs.python.org/3.14/library/unittest.mock.html), [где применять patch](https://docs.python.org/3.14/library/unittest.mock.html#where-to-patch), [фикстуры pytest](https://docs.pytest.org/en/stable/how-to/fixtures.html).
 
 ## Инструменты проверки кода
 
