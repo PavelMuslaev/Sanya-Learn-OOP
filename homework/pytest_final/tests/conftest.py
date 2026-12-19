@@ -1,7 +1,11 @@
 """Общие фикстуры для тестирования оформления заказов."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from unittest.mock import Mock, patch
+
 import pytest
+
+from homework.pytest_final.checkout import CatalogClient
 
 
 class CatalogStub:
@@ -22,3 +26,24 @@ def catalog_factory() -> Callable[[int], CatalogStub]:
         return CatalogStub(price)
 
     return create_catalog
+
+
+@pytest.fixture(scope="function")
+def payment_service() -> Mock:
+    """Создаёт мок платёжного сервиса."""
+    return Mock()
+
+
+@pytest.fixture(scope="function")
+def mock_get_price() -> Iterator[Mock]:
+    """Временно подменяет метод получения цены."""
+    with patch.object(CatalogClient, "get_price") as mock_price:
+        yield mock_price
+
+
+@pytest.fixture(autouse=True, scope="session")
+def start_end_session() -> Iterator[None]:
+    """Выводит сообщения о начале и завершении тестирования."""
+    print("\nНачало тестирования")
+    yield
+    print("\nЗавершение тестирования")
