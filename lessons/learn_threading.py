@@ -74,34 +74,118 @@ def test(*, id: int, sleep_time: int):
     time.sleep(sleep_time) # Имитируем запрос в Базу Данных
     print(f"Поток #{id} получил ответ от БД и заканчивает работу.\n")
 
-if __name__ == "__main__":
-    start = time.perf_counter()
-    thread1 = threading.Thread(target=test, kwargs={"id": 1, "sleep_time": 2})
-    thread2 = threading.Thread(target=test, kwargs={"id": 2, "sleep_time": 4})
-    thread3 = threading.Thread(target=test, kwargs={"id": 3, "sleep_time": 2})
+# if __name__ == "__main__":
+#     start = time.perf_counter()
+#     thread1 = threading.Thread(target=test, kwargs={"id": 1, "sleep_time": 2})
+#     thread2 = threading.Thread(target=test, kwargs={"id": 2, "sleep_time": 4})
+#     thread3 = threading.Thread(target=test, kwargs={"id": 3, "sleep_time": 2})
 
-    thread1.start()
-    thread2.start()
-    thread3.start()
+#     thread1.start()
+#     thread2.start()
+#     thread3.start()
 
-    thread1.join()
-    thread2.join()
-    thread3.join()
+#     thread1.join()
+#     thread2.join()
+#     thread3.join()
 
-    end = time.perf_counter()
-    print(f"Итоговое время выполнения программы: {end - start} сек.")
-    print("\n\n")
+#     end = time.perf_counter()
+#     print(f"Итоговое время выполнения программы: {end - start} сек.")
+#     print("\n\n")
 
 
 
 
 # НЕБОЛЬШОЕ ОТСТУПЛЕНИЕ НА СЛОВАРЕ ПОДОБНЫЕ ОБЪЕКТЫ
-if __name__ == "__main__":
-    from collections import defaultdict
+# if __name__ == "__main__":
+#     from collections import defaultdict
 
-    # Подсчёт вхождений (значение по умолчанию — 0)
-    count = defaultdict(int)
-    for ch in 'hello world':
-        count[ch] += 1
-    print(count)  # {'h': 1, 'e': 1, 'l': 3, 'o': 2, ' ': 1, 'w': 1, 'r': 1, 'd': 1}
+#     # Подсчёт вхождений (значение по умолчанию — 0)
+#     count = defaultdict(int)
+#     for ch in 'hello world':
+#         count[ch] += 1
+#     print(count)  # {'h': 1, 'e': 1, 'l': 3, 'o': 2, ' ': 1, 'w': 1, 'r': 1, 'd': 1}
+
+
+
+
+
+"""
+Часто есть предположение, что GIL отпускается только на I/O - неверно!!!
+Это очень распространённое заблуждение. На самом деле CPython принудительно отпускает GIL периодически, 
+даже если поток занят чистым вычислением и никакого I/O нет.
+
+Как GIL переключает потоки:
+В CPython есть параметр sys.getswitchinterval(). По умолчанию он равен 0.005 секунды (5 мс). 
+Специальный таймер (или сам интерпретатор) каждые 5 мс выставляет флаг gil_drop_request. 
+Поток, который сейчас держит GIL, доходит до очередной проверки в eval-loop, 
+видит этот флаг и отпускает GIL. После этого другой поток может его захватить и начать выполняться.
+
+Проверить интервал можно так:
+
+python
+import sys
+print(sys.getswitchinterval())  # обычно 0.005
+
+Почему += не атомарна:
+GIL гарантирует, что в один момент времени только один поток выполняет байт-код. 
+Но он не гарантирует, что последовательность байт-кодов выполнится целиком без переключения. 
+Переключение может произойти между любыми двумя байт-кодами.
+
+Операция counter += get_offset(data) или shared_resource += 1 — это не одна инструкция. Посмотрим байт-код:
+
+Если переключение потока произойдёт, например, после LOAD_GLOBAL, но до STORE_GLOBAL, 
+то другой поток успеет прочитать то же самое старое значение. 
+Оба потока сделают +1 от одного и того же числа, и одно приращение потеряется.
+
+import dis 
+
+shared_resource = 0
+
+def f():
+    global shared_resource 
+    shared_resource += 1
+
+dis.dis(f)
+"""
+counter = 0
+
+
+def read_sensor(sensor_index):
+    # Returns sensor data or raises an exception
+    return 1
+
+def get_offset(data):
+    # Always returns 1 or greater
+    return 1
+
+def worker(sensor_index, how_many):
+    global counter
+    for _ in range(how_many):
+        data = read_sensor(sensor_index)
+        counter += get_offset(data)
+
+
+from threading import Thread
+
+if __name__ == "__main__":
+    how_many = 10**6
+    sensor_count = 4
+
+    start = time.perf_counter()
+    threads = []
+    for i in range(sensor_count):
+        thread = Thread(target=worker, args=(i, how_many))
+        threads.append(thread)
+        thread.start()
+
+    for thread in threads:
+        thread.join()
+
+    expected = how_many * sensor_count
+    print(f"Counter should be {expected}, got {counter}")
+
+    end = time.perf_counter()
+    print(f"Итоговое время выполнения программы: {end - start} сек.")
+    print("\n\n")
+
 
